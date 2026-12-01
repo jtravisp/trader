@@ -125,6 +125,44 @@ def check_daily_outliers(df: pl.DataFrame, thresh: float = 0.5) -> list[Issue]:
     ]
 
 
+LEVERAGED = {"SSO": 2.0, "UPRO": 3.0}  # D39: daily-reset multiples of the S&P 500
+
+
+def check_leveraged_tracking(df: pl.DataFrame, mult: dict[str, float] = LEVERAGED) -> list[Issue]:
+    """Pure: each leveraged ETF's adjusted daily return vs its multiple of SPY's, on sessions both have.
+    Close-to-close tracking is normally within a few bps. In crashes the daily closes can be off by several
+    percent and reverse the next session (March 2020: SSO -5.3% then +6.4%), so a single day isn't evidence
+    of bad data. A missed split or adjustment persists instead. Fail if the mean absolute residual is > 0.5%
+    or the signed residual summed over any 5 sessions exceeds 10% (March 2020 peaks at 6.6%; a split is 50%+)."""
+    sess = calendar.sessions_frame().select("date").with_row_index("si")
+
+    def rets(sym: str) -> pl.DataFrame:
+        return (df.filter(pl.col("symbol") == sym).join(sess, on="date", how="inner").sort("date")
+                .with_columns((pl.col("adj_close") / pl.col("adj_close").shift(1) - 1).alias("r"),
+                              (pl.col("si") - pl.col("si").shift(1)).alias("step"))
+                .filter(pl.col("step") == 1).select("date", "r"))
+
+    out: list[Issue] = []
+    if df.filter(pl.col("symbol") == "SPY").is_empty():
+        return out
+    spy = rets("SPY").rename({"r": "spy"})
+    for sym, m in mult.items():
+        if df.filter(pl.col("symbol") == sym).is_empty():
+            out.append(Issue("leveraged_tracking", sym, "no daily bars"))
+            continue
+        x = (rets(sym).join(spy, on="date", how="inner").sort("date")
+             .with_columns((pl.col("r") - m * pl.col("spy")).alias("e"))
+             .with_columns(pl.col("e").rolling_sum(5, min_samples=1).abs().alias("e5")))
+        if x.is_empty():
+            out.append(Issue("leveraged_tracking", sym, "no sessions overlapping SPY"))
+            continue
+        mean_e, worst = float(x["e"].abs().mean()), x.sort("e5", descending=True).row(0, named=True)
+        if mean_e > 0.005 or worst["e5"] > 0.10:
+            out.append(Issue("leveraged_tracking", sym, f"mean |r - {m:g}x SPY| {mean_e:.2%}, "
+                             f"worst 5-session residual {worst['e5']:.2%} ending {worst['date']}"))
+    return out
+
+
 def check_adjustment_second_source(df: pl.DataFrame, sample: int, seed: int) -> list[Issue]:
     """Compare Alpaca adjusted calendar-year returns with Yahoo for random names (tolerance 0.5%/yr)."""
     import yfinance as yf
@@ -315,7 +353,7 @@ def run_all(sample: int = 20, seed: int = 7, log=print) -> bool:
     if lake.exists(bars.DAILY):
         df = _daily()
         log(f"check: daily bars ({df.height} rows, {df['symbol'].n_unique()} symbols)")
-        issues += check_daily_integrity(df) + check_daily_gaps(df) + check_daily_outliers(df)
+        issues += check_daily_integrity(df) + check_daily_gaps(df) + check_daily_outliers(df) + check_leveraged_tracking(df)
         log(f"check: adjustments vs Yahoo ({sample} names)")
         issues += check_adjustment_second_source(df.filter(pl.col("date") < settings().holdout_start), sample, seed)
     else:

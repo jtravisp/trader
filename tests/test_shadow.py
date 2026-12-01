@@ -18,31 +18,38 @@ def _digest(tg: np.ndarray) -> str:
     return hashlib.sha256(np.round(np.nan_to_num(tg, nan=-1.0), 8).tobytes()).hexdigest()[:16]
 
 
-def fixture_panel(n_stocks: int = 0, llm: bool = False) -> Panel:
+def fixture_panel(n_stocks: int = 0, llm: bool = False, levered: bool = False) -> Panel:
     sess = calendar.sessions(date(2024, 1, 2), date(2024, 12, 31))
     T = len(sess)
     rng = np.random.default_rng(42)
     syms = ["SPY", "SHY"] + [f"X{i:02d}" for i in range(n_stocks)]
     r = rng.normal(0.0003, 0.012, (T, len(syms)))
     r[:, 1] = rng.normal(0.0001, 0.001, T)
+    if levered:  # appended after the random draws, so the SPY/SHY/stock paths (and older digests) don't change
+        syms += ["SSO", "UPRO"]
+        r = np.column_stack([r, 2 * r[:, 0], 3 * r[:, 0]])
     close = 100 * np.cumprod(1 + r, axis=0)
     fields = {}
     if llm:
         fields = {"llm_signal": rng.normal(0, 0.3, (T, len(syms))), "llm_count": rng.integers(0, 5, (T, len(syms))).astype(float)}
     return Panel(dates=np.array([str(d) for d in sess], dtype="datetime64[D]"), symbols=syms, open=close, close=close,
                  raw_close=close, dollar_volume=np.full((T, len(syms)), 1e9),
-                 is_etf=np.array([True, True] + [False] * n_stocks), fields=fields)
+                 is_etf=np.array([True, True] + [False] * n_stocks + [True, True] * levered), fields=fields)
 
 
 GOLDEN = {  # candidate name -> digest of its targets on the fixture panel
     "S14-sma100-daily": "cdf6f357972ddd21",
     "S16-news-k20": "3c0912b7f4bf1326",
+    "S17-sma100-daily-SSO": "94221eaeb7c59d94",
 }
 
 
 def candidate_targets(c: dict) -> np.ndarray:
     strat = REGISTRY[c["strategy"]](**c.get("params", {}))
-    p = fixture_panel(30, llm=True) if getattr(strat, "needs_llm", False) else fixture_panel()
+    if getattr(strat, "needs_llm", False):
+        p = fixture_panel(30, llm=True)
+    else:
+        p = fixture_panel(levered="lever" in c.get("params", {}))
     return strat.targets(p)
 
 

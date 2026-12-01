@@ -61,3 +61,11 @@ name = "S16-news-k20"
 strategy = "S16"
 params = { k = 20, min_docs = 2 }
 start = "2026-11-20"
+
+# D39: third slot. Best of S17's 12 by 2x Sharpe; qualified under the declared rule 2026-12-01.
+[[shadow.candidates]]
+name = "S17-sma100-daily-SSO"
+strategy = "S17"
+params = { sma = 100, rebalance = "daily", lever = "SSO" }
+start = "2026-12-01"
+in_sample = { sharpe = 1.02, sharpe_2x = 1.00, max_dd = -0.224, cagr = 0.1535 }   # 20261201-151322-9c9480

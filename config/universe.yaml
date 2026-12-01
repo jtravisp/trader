@@ -33,6 +33,9 @@ etfs:
   - DBC
   - USO
   - VNQ
+  # Daily-leveraged S&P 500 (D39, S17 only; capped at 35% like every non-benchmark ETF)
+  - SSO
+  - UPRO
 stocks:
   # Research universe seed: top N US common stocks by median daily dollar volume
   # over the `rank_window_days` trading days ending just before the holdout.
