@@ -25,6 +25,8 @@ GRIDS: dict[str, dict[str, list]] = {
     # declared 2026-11-20 (D38), before any run; base costs per D37
     "S14": {"sma": [100, 200], "rebalance": ["daily", "weekly", "monthly"]},
     "S15": {"vol_target": [0.12, 0.16], "window": [21, 63], "rebalance": ["daily", "weekly", "monthly"]},
+    # declared 2026-12-01 (D39), before any SSO/UPRO data was loaded; DSR at the S14 + S17 count (18)
+    "S17": {"sma": [100, 200], "rebalance": ["daily", "weekly", "monthly"], "lever": ["SSO", "UPRO"]},
 }
 
 
